@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.supabase_client import supabase
+from backend.chat import router as chat_router
 
 
 app = FastAPI(
@@ -25,6 +26,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Register AI Chat API
+app.include_router(chat_router)
 
 
 class AppointmentBooking(BaseModel):
@@ -97,7 +101,6 @@ def health_check():
     }
 
 
-# Get all Guruji profiles
 @app.get("/api/v1/gurujis")
 def get_all_gurujis():
     try:
@@ -107,7 +110,6 @@ def get_all_gurujis():
             .order("id")
             .execute()
         )
-
         return result.data
 
     except Exception:
@@ -117,7 +119,6 @@ def get_all_gurujis():
         )
 
 
-# Get common services
 @app.get("/api/v1/services")
 def get_services():
     try:
@@ -127,7 +128,6 @@ def get_services():
             .order("id")
             .execute()
         )
-
         return result.data
 
     except Exception:
@@ -137,7 +137,6 @@ def get_services():
         )
 
 
-# Get common working hours
 @app.get("/api/v1/working-hours")
 def get_working_hours():
     try:
@@ -147,7 +146,6 @@ def get_working_hours():
             .order("id")
             .execute()
         )
-
         return result.data
 
     except Exception:
@@ -157,7 +155,6 @@ def get_working_hours():
         )
 
 
-# Book appointment for selected Guruji
 @app.post("/api/v1/appointments/book")
 def book_appointment(booking: AppointmentBooking):
     try:
