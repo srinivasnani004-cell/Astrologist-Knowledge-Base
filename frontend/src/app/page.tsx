@@ -1,307 +1,647 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
-const menuItems = [
-  { name: "Dashboard", icon: "⌂" },
-  { name: "Business Profile", icon: "♙" },
-  { name: "Services", icon: "✧" },
-  { name: "Working Hours", icon: "◷" },
-  { name: "Appointments", icon: "▣" },
-  { name: "Knowledge Base", icon: "▤" },
-  { name: "AI Assistant", icon: "✳" },
-];
+const API = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
-const appointments = [
-  { name: "Rahul Sharma", service: "Kundli Analysis", date: "Today, 10:00 AM", status: "Confirmed" },
-  { name: "Priya Reddy", service: "Marriage Prediction", date: "Today, 11:30 AM", status: "Pending" },
-  { name: "Arjun Kumar", service: "Career Astrology", date: "Tomorrow, 09:00 AM", status: "Confirmed" },
-  { name: "Sneha Patel", service: "Horoscope Reading", date: "Tomorrow, 02:00 PM", status: "Pending" },
-];
+type Guruji = {
+  id: number;
+  guruji_name: string;
+  bio?: string;
+  location?: string;
+};
 
-const services = [
-  { name: "Kundli Analysis", icon: "✧", description: "Detailed birth chart analysis" },
-  { name: "Marriage Prediction", icon: "♡", description: "Marriage compatibility guidance" },
-  { name: "Career Astrology", icon: "☼", description: "Career and professional guidance" },
-  { name: "Horoscope Reading", icon: "☾", description: "Personal horoscope consultation" },
-];
+type Service = {
+  id: number;
+  service_name?: string;
+  name?: string;
+  title?: string;
+  description?: string;
+  duration_minutes?: number;
+  price?: number;
+  is_active?: boolean;
+};
+
+type WorkingHour = {
+  id: number;
+  day?: string;
+  day_of_week?: string;
+  start_time?: string;
+  end_time?: string;
+  is_available?: boolean;
+};
+
+const getServiceName = (service: Service) =>
+  service.service_name || service.name || service.title || `Service ${service.id}`;
+
+const getDay = (hour: WorkingHour) =>
+  hour.day || hour.day_of_week || "Working day";
+
+const getLocalDateString = (offsetDays = 0) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+};
 
 export default function Home() {
-  const [activePage, setActivePage] = useState("Dashboard");
+  const [gurujis, setGurujis] = useState<Guruji[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [hours, setHours] = useState<WorkingHour[]>([]);
+  const [selectedGuruji, setSelectedGuruji] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pageError, setPageError] = useState("");
+  const [bookingMessage, setBookingMessage] = useState("");
+  const [bookingError, setBookingError] = useState("");
+  const [bookingLoading, setBookingLoading] = useState(false);
+
+  const [tomorrow, setTomorrow] = useState("");
+  const [yesterday, setYesterday] = useState("");
+  const [currentYear, setCurrentYear] = useState("");
+
+  const [form, setForm] = useState({
+    customer_name: "",
+    customer_dob: "",
+    birthplace: "",
+    customer_phone: "",
+    customer_email: "",
+    service_id: "",
+    appointment_date: "",
+    appointment_time: "",
+    notes: "",
+  });
+
+  const selectedGurujiDetails = useMemo(
+    () => gurujis.find((guruji) => guruji.id === selectedGuruji),
+    [gurujis, selectedGuruji]
+  );
+
+  useEffect(() => {
+    const tomorrowDate = getLocalDateString(1);
+    const yesterdayDate = getLocalDateString(-1);
+
+    setTomorrow(tomorrowDate);
+    setYesterday(yesterdayDate);
+    setCurrentYear(String(new Date().getFullYear()));
+
+    setForm((previous) => ({
+      ...previous,
+      appointment_date: tomorrowDate,
+    }));
+  }, []);
+
+  useEffect(() => {
+    async function loadData() {
+      try {
+        setLoading(true);
+        setPageError("");
+
+        const [gurujiResponse, serviceResponse, hoursResponse] =
+          await Promise.all([
+            fetch(`${API}/api/v1/gurujis`),
+            fetch(`${API}/api/v1/services`),
+            fetch(`${API}/api/v1/working-hours`),
+          ]);
+
+        if (!gurujiResponse.ok || !serviceResponse.ok || !hoursResponse.ok) {
+          throw new Error("Unable to load information from the server.");
+        }
+
+        const [gurujiData, serviceData, hoursData] = await Promise.all([
+          gurujiResponse.json(),
+          serviceResponse.json(),
+          hoursResponse.json(),
+        ]);
+
+        setGurujis(gurujiData);
+        setServices(serviceData);
+        setHours(hoursData);
+
+        if (gurujiData.length > 0) {
+          setSelectedGuruji(gurujiData[0].id);
+        }
+      } catch (error) {
+        setPageError(
+          error instanceof Error
+            ? error.message
+            : "Something went wrong while loading data."
+        );
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadData();
+  }, []);
+
+  const updateForm = (field: string, value: string) => {
+    setForm((previous) => ({ ...previous, [field]: value }));
+  };
+
+  async function submitBooking(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBookingMessage("");
+    setBookingError("");
+
+    if (!selectedGuruji) {
+      setBookingError("Please select a Guruji.");
+      return;
+    }
+
+    if (!/^[0-9]{10}$/.test(form.customer_phone)) {
+      setBookingError("Mobile number must contain exactly 10 digits.");
+      return;
+    }
+
+    if (!form.service_id) {
+      setBookingError("Please select a service.");
+      return;
+    }
+
+    if (!form.customer_dob || form.customer_dob >= getLocalDateString()) {
+      setBookingError("Date of birth must be in the past.");
+      return;
+    }
+
+    if (!form.appointment_date || form.appointment_date < getLocalDateString(1)) {
+      setBookingError("Please select a future appointment date.");
+      return;
+    }
+
+    setBookingLoading(true);
+
+    try {
+      const response = await fetch(`${API}/api/v1/appointments/book`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer_name: form.customer_name,
+          guruji_id: selectedGuruji,
+          service_id: Number(form.service_id),
+          customer_dob: form.customer_dob,
+          birthplace: form.birthplace,
+          appointment_date: form.appointment_date,
+          appointment_time: form.appointment_time,
+          customer_phone: form.customer_phone,
+          customer_email: form.customer_email || null,
+          notes: form.notes || null,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          typeof result.detail === "string"
+            ? result.detail
+            : "Booking could not be completed. Please check your details."
+        );
+      }
+
+      setBookingMessage(
+        "Your appointment request was submitted successfully."
+      );
+
+      setForm({
+        customer_name: "",
+        customer_dob: "",
+        birthplace: "",
+        customer_phone: "",
+        customer_email: "",
+        service_id: "",
+        appointment_date: tomorrow,
+        appointment_time: "",
+        notes: "",
+      });
+    } catch (error) {
+      setBookingError(
+        error instanceof Error ? error.message : "Booking failed."
+      );
+    } finally {
+      setBookingLoading(false);
+    }
+  }
 
   return (
-    <div className="min-h-screen bg-[#f7f6fb] text-gray-800 md:flex">
+    <main>
+      <header className="site-header">
+        <a className="brand" href="#">
+          <span className="brand-symbol">ॐ</span>
+          <span>
+            <strong>SASTRI GURUJI</strong>
+            <small>VEDIC ASTROLOGY & GUIDANCE</small>
+          </span>
+        </a>
 
-      {/* Sidebar */}
-      <aside className="w-full bg-[#211638] text-white md:min-h-screen md:w-64 md:shrink-0">
-        <div className="border-b border-white/10 px-6 py-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#a78bfa] text-2xl">
-              ✨
-            </div>
-            <div>
-              <h1 className="text-lg font-bold">AstroConnect</h1>
-              <p className="text-xs text-purple-200">Astrologer Dashboard</p>
-            </div>
+        <nav className="nav-links">
+          <a href="#home">Home</a>
+          <a href="#gurujis">Our Gurujis</a>
+          <a href="#services">Services</a>
+          <a href="#hours">Timings</a>
+        </nav>
+
+        <a className="header-button" href="#booking">
+          Book Consultation <span>↗</span>
+        </a>
+      </header>
+
+      <section className="hero" id="home">
+        <div className="hero-content">
+          <div className="eyebrow">
+            <span className="eyebrow-line" />
+            WISDOM • GUIDANCE • CLARITY
+          </div>
+
+          <h1>
+            Discover Your Path
+            <br />
+            Through <em>Vedic Wisdom.</em>
+          </h1>
+
+          <p>
+            Connect with experienced Gurujis for thoughtful astrological
+            guidance on life, relationships, career and your future.
+          </p>
+
+          <div className="hero-actions">
+            <a href="#gurujis" className="primary-button">
+              Meet Our Gurujis <span>→</span>
+            </a>
+            <a href="#services" className="text-button">
+              Explore Services
+            </a>
+          </div>
+
+          <div className="hero-note">
+            <span>✦</span> Traditional knowledge. Personal guidance.
           </div>
         </div>
 
-        <div className="px-4 py-5">
-          <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-widest text-purple-300">
-            Main Menu
-          </p>
-
-          <nav className="grid grid-cols-2 gap-2 md:grid-cols-1">
-            {menuItems.map((item) => (
-              <button
-                key={item.name}
-                onClick={() => setActivePage(item.name)}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left text-sm transition ${
-                  activePage === item.name
-                    ? "bg-[#8061c9] text-white shadow-lg"
-                    : "text-purple-100 hover:bg-white/10"
-                }`}
-              >
-                <span className="text-xl">{item.icon}</span>
-                {item.name}
-              </button>
-            ))}
-          </nav>
+        <div className="hero-art" aria-label="Decorative astrology illustration">
+          <div className="orbit orbit-one" />
+          <div className="orbit orbit-two" />
+          <div className="sun-disc">
+            <span className="sun-symbol">ॐ</span>
+          </div>
+          <span className="star star-one">✦</span>
+          <span className="star star-two">✧</span>
+          <span className="star star-three">✦</span>
+          <span className="art-caption">ANCIENT WISDOM · TIMELESS GUIDANCE</span>
         </div>
 
-        <div className="mx-4 mb-5 rounded-xl border border-white/10 bg-white/5 p-4">
-          <p className="text-sm font-semibold">Need assistance?</p>
-          <p className="mt-1 text-xs leading-5 text-purple-200">
-            Your AI assistant helps customers with astrology questions and bookings.
-          </p>
-          <button
-            onClick={() => setActivePage("AI Assistant")}
-            className="mt-3 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#39245e]"
-          >
-            Open AI Assistant
-          </button>
+        <div className="hero-bottom">
+          <span>01 / PERSONAL CONSULTATION</span>
+          <span>ROOTED IN VEDIC TRADITION</span>
         </div>
-      </aside>
+      </section>
 
-      {/* Main Content */}
-      <main className="min-w-0 flex-1 p-5 md:p-8">
+      {pageError && (
+        <div className="notice error-notice">
+          {pageError} Make sure your backend server is running.
+        </div>
+      )}
 
-        {/* Header */}
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+      <section className="section gurujis-section" id="gurujis">
+        <div className="section-heading">
           <div>
-            <p className="text-sm text-gray-500">Welcome back!</p>
-            <h2 className="mt-1 text-2xl font-bold text-[#281b40]">
-              {activePage}
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Manage your astrology consultation business.
-            </p>
+            <div className="eyebrow">YOUR GUIDES</div>
+            <h2>Meet Our <em>Gurujis</em></h2>
           </div>
+          <p>
+            Choose your Guruji and begin your journey towards clarity and
+            understanding.
+          </p>
+        </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              aria-label="Notifications"
-              className="rounded-xl border border-gray-200 bg-white p-3 text-lg shadow-sm"
-            >
-              ♧
-            </button>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-2 pr-4 shadow-sm">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-purple-100 font-bold text-purple-700">
-                A
-              </div>
-              <div>
-                <p className="text-sm font-semibold">Astrologer</p>
-                <p className="text-xs text-gray-500">Administrator</p>
-              </div>
-            </div>
-          </div>
-        </header>
-
-        {/* Dashboard */}
-        {activePage === "Dashboard" && (
-          <>
-            <section className="mb-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-              {[
-                { title: "Total Appointments", value: "24", icon: "▣", color: "bg-purple-100 text-purple-700", note: "All bookings" },
-                { title: "Today's Bookings", value: "05", icon: "◷", color: "bg-blue-100 text-blue-700", note: "Scheduled today" },
-                { title: "Our Services", value: "06", icon: "✧", color: "bg-amber-100 text-amber-700", note: "Available services" },
-                { title: "Knowledge Documents", value: "12", icon: "▤", color: "bg-green-100 text-green-700", note: "Uploaded documents" },
-              ].map((card) => (
-                <div key={card.title} className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-gray-500">{card.title}</p>
-                    <span className={`flex h-10 w-10 items-center justify-center rounded-xl text-xl ${card.color}`}>
-                      {card.icon}
-                    </span>
-                  </div>
-                  <h3 className="mt-4 text-3xl font-bold text-[#281b40]">{card.value}</h3>
-                  <p className="mt-1 text-xs text-gray-400">{card.note}</p>
+        {loading ? (
+          <div className="loading-message">Loading Guruji profiles...</div>
+        ) : gurujis.length === 0 ? (
+          <div className="loading-message">No Guruji profiles found.</div>
+        ) : (
+          <div className="guruji-grid">
+            {gurujis.map((guruji, index) => (
+              <article
+                className={`guruji-card ${selectedGuruji === guruji.id ? "selected-card" : ""}`}
+                key={guruji.id}
+              >
+                <div className="guruji-art">
+                  <span className="guruji-number">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span className="guruji-om">ॐ</span>
+                  <span className="guruji-art-label">VEDIC ASTROLOGY</span>
                 </div>
-              ))}
-            </section>
 
-            <section className="mb-8 grid gap-5 lg:grid-cols-3">
-              <div className="rounded-2xl bg-gradient-to-r from-[#39245e] to-[#8061c9] p-7 text-white lg:col-span-2">
-                <p className="text-sm text-purple-100">Your Astrology Business</p>
-                <h3 className="mt-3 text-2xl font-bold">Welcome to AstroConnect ✨</h3>
-                <p className="mt-2 max-w-lg text-sm leading-6 text-purple-100">
-                  Manage customer appointments, astrology services and your knowledge base from one place.
-                </p>
-                <button
-                  onClick={() => setActivePage("Appointments")}
-                  className="mt-5 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#39245e] hover:bg-purple-50"
-                >
-                  View Appointments →
-                </button>
-              </div>
+                <div className="guruji-info">
+                  <h3>{guruji.guruji_name}</h3>
+                  <p>
+                    {guruji.bio || "Vedic astrology and personal consultation."}
+                  </p>
+                  {guruji.location && (
+                    <span className="guruji-location">⌖ {guruji.location}</span>
+                  )}
 
-              <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-                <h3 className="font-bold text-[#281b40]">AI Assistant</h3>
-                <div className="my-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-100 text-3xl">
-                  ✨
-                </div>
-                <p className="text-sm text-gray-600">Your virtual assistant is ready to help customers.</p>
-                <button
-                  onClick={() => setActivePage("AI Assistant")}
-                  className="mt-4 w-full rounded-xl bg-[#39245e] px-4 py-3 text-sm font-semibold text-white hover:bg-[#51347f]"
-                >
-                  Manage Assistant
-                </button>
-              </div>
-            </section>
-
-            <section className="grid gap-5 lg:grid-cols-3">
-              <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm lg:col-span-2">
-                <div className="mb-5 flex items-center justify-between">
-                  <h3 className="font-bold text-[#281b40]">Recent Appointments</h3>
-                  <button onClick={() => setActivePage("Appointments")} className="text-sm font-semibold text-purple-700">
-                    View All →
-                  </button>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[550px] text-left text-sm">
-                    <thead>
-                      <tr className="border-b text-xs text-gray-400">
-                        <th className="pb-3 font-medium">CUSTOMER</th>
-                        <th className="pb-3 font-medium">SERVICE</th>
-                        <th className="pb-3 font-medium">DATE</th>
-                        <th className="pb-3 font-medium">STATUS</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {appointments.slice(0, 3).map((appointment) => (
-                        <tr key={appointment.name} className="border-b last:border-0">
-                          <td className="py-4 font-semibold">{appointment.name}</td>
-                          <td className="py-4 text-gray-500">{appointment.service}</td>
-                          <td className="py-4 text-gray-500">{appointment.date}</td>
-                          <td className="py-4">
-                            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                              appointment.status === "Confirmed"
-                                ? "bg-green-100 text-green-700"
-                                : "bg-amber-100 text-amber-700"
-                            }`}>
-                              {appointment.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-                <h3 className="mb-5 font-bold text-[#281b40]">Quick Actions</h3>
-                {[
-                  ["＋", "Add Appointment", "Appointments"],
-                  ["✧", "Manage Services", "Services"],
-                  ["▤", "Upload Documents", "Knowledge Base"],
-                  ["⚙", "Business Settings", "Business Profile"],
-                ].map(([icon, label, page]) => (
                   <button
-                    key={label}
-                    onClick={() => setActivePage(page)}
-                    className="mb-3 flex w-full items-center gap-3 rounded-xl bg-[#f7f5fc] p-3 text-left text-sm font-medium hover:bg-purple-100"
+                    type="button"
+                    className={
+                      selectedGuruji === guruji.id
+                        ? "select-button active-select"
+                        : "select-button"
+                    }
+                    onClick={() => {
+                      setSelectedGuruji(guruji.id);
+                      document
+                        .getElementById("booking")
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }}
                   >
-                    <span className="text-lg text-purple-700">{icon}</span>
-                    {label}
+                    {selectedGuruji === guruji.id
+                      ? "Selected ✓"
+                      : "Choose Guruji →"}
                   </button>
-                ))}
-              </div>
-            </section>
-          </>
-        )}
-
-        {/* Appointments */}
-        {activePage === "Appointments" && (
-          <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-lg font-bold">Appointment Management</h3>
-                <p className="mt-1 text-sm text-gray-500">Review customer bookings.</p>
-              </div>
-              <button className="rounded-xl bg-[#39245e] px-4 py-3 text-sm font-semibold text-white">
-                + Add Appointment
-              </button>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[550px] text-left text-sm">
-                <thead className="bg-[#f7f5fc] text-xs text-gray-500">
-                  <tr>
-                    <th className="p-4">Customer</th>
-                    <th className="p-4">Service</th>
-                    <th className="p-4">Date & Time</th>
-                    <th className="p-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {appointments.map((item) => (
-                    <tr key={item.name} className="border-b">
-                      <td className="p-4 font-semibold">{item.name}</td>
-                      <td className="p-4">{item.service}</td>
-                      <td className="p-4">{item.date}</td>
-                      <td className="p-4">{item.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        )}
-
-        {/* Services */}
-        {activePage === "Services" && (
-          <section className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {services.map((service) => (
-              <div key={service.name} className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-purple-100 text-2xl text-purple-700">
-                  {service.icon}
                 </div>
-                <h3 className="font-bold">{service.name}</h3>
-                <p className="mt-2 text-sm text-gray-500">{service.description}</p>
-              </div>
+              </article>
             ))}
-          </section>
+          </div>
         )}
+      </section>
 
-        {/* Other sections */}
-        {!["Dashboard", "Appointments", "Services"].includes(activePage) && (
-          <section className="rounded-2xl border border-gray-100 bg-white p-8 shadow-sm">
-            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-purple-100 text-3xl text-purple-700">
-              {menuItems.find((item) => item.name === activePage)?.icon}
+      <section className="services-section" id="services">
+        <div className="section section-inner">
+          <div className="section-heading">
+            <div>
+              <div className="eyebrow">HOW WE CAN HELP</div>
+              <h2>Our <em>Services</em></h2>
             </div>
-            <h3 className="text-xl font-bold text-[#281b40]">{activePage}</h3>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-gray-500">
-              This section is part of your single astrologer management dashboard. We will build its functionality and connect it to your backend in the next development steps.
+            <p>
+              Explore our consultation services and choose the guidance that
+              best suits your needs.
             </p>
-          </section>
-        )}
+          </div>
 
-        <footer className="mt-8 border-t border-gray-200 pt-5 text-center text-xs text-gray-400">
-          AstroConnect · Single Astrologer Management System
-        </footer>
-      </main>
-    </div>
+          {loading ? (
+            <div className="loading-message">Loading services...</div>
+          ) : (
+            <div className="services-grid">
+              {services
+                .filter((service) => service.is_active !== false)
+                .map((service, index) => (
+                  <article className="service-card" key={service.id}>
+                    <span className="service-index">
+                      0{index + 1}
+                    </span>
+                    <div className="service-icon">
+                      {["☼", "✧", "☽", "✦", "◎", "⌂"][index % 6]}
+                    </div>
+                    <h3>{getServiceName(service)}</h3>
+                    <p>
+                      {service.description ||
+                        "Personalized guidance based on traditional Vedic knowledge."}
+                    </p>
+                    {service.duration_minutes && (
+                      <span className="service-duration">
+                        {service.duration_minutes} minutes
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="service-link"
+                      onClick={() => {
+                        updateForm("service_id", String(service.id));
+                        document
+                          .getElementById("booking")
+                          ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                    >
+                      Book this service →
+                    </button>
+                  </article>
+                ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="section hours-section" id="hours">
+        <div className="hours-intro">
+          <div className="eyebrow">PLAN YOUR VISIT</div>
+          <h2>Consultation <em>Hours</em></h2>
+          <p>
+            Find a convenient time for your consultation. Appointments are
+            subject to availability.
+          </p>
+        </div>
+
+        <div className="hours-list">
+          {loading ? (
+            <p>Loading working hours...</p>
+          ) : (
+            hours.map((hour) => (
+              <div className="hour-row" key={hour.id}>
+                <strong>{getDay(hour)}</strong>
+                {hour.is_available === false ? (
+                  <span className="closed-label">Closed</span>
+                ) : (
+                  <span>
+                    {hour.start_time || "—"} – {hour.end_time || "—"}
+                  </span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section className="booking-section" id="booking">
+        <div className="booking-layout">
+          <div className="booking-intro">
+            <div className="eyebrow">BEGIN YOUR JOURNEY</div>
+            <h2>Book Your <em>Consultation</em></h2>
+            <p>
+              Share your details and preferred appointment time. Our system
+              will check availability for your selected Guruji.
+            </p>
+
+            <div className="selected-guruji-box">
+              <span className="selected-icon">ॐ</span>
+              <div>
+                <small>YOUR SELECTED GURUJI</small>
+                <strong>
+                  {selectedGurujiDetails?.guruji_name || "Select a Guruji"}
+                </strong>
+              </div>
+            </div>
+
+            <div className="booking-points">
+              <p>✦ Your mobile number is required for booking.</p>
+              <p>✦ Email is optional.</p>
+              <p>✦ Your appointment is confirmed only after successful submission.</p>
+            </div>
+          </div>
+
+          <form className="booking-form" onSubmit={submitBooking}>
+            <div className="form-heading">
+              <span>01 — YOUR DETAILS</span>
+              <h3>Appointment Request</h3>
+            </div>
+
+            <div className="form-grid">
+              <label>
+                Full Name *
+                <input
+                  required
+                  maxLength={150}
+                  value={form.customer_name}
+                  onChange={(e) => updateForm("customer_name", e.target.value)}
+                  placeholder="Enter your full name"
+                />
+              </label>
+
+              <label>
+                Date of Birth *
+                <input
+                  type="date"
+                  required
+                  max={yesterday}
+                  value={form.customer_dob}
+                  onChange={(e) => updateForm("customer_dob", e.target.value)}
+                />
+              </label>
+
+              <label>
+                Birthplace *
+                <input
+                  required
+                  maxLength={250}
+                  value={form.birthplace}
+                  onChange={(e) => updateForm("birthplace", e.target.value)}
+                  placeholder="City or place of birth"
+                />
+              </label>
+
+              <label>
+                Mobile Number *
+                <input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={form.customer_phone}
+                  onChange={(e) =>
+                    updateForm(
+                      "customer_phone",
+                      e.target.value.replace(/[^0-9]/g, "").slice(0, 10)
+                    )
+                  }
+                  placeholder="10-digit mobile number"
+                />
+              </label>
+
+              <label>
+                Email Address
+                <input
+                  type="email"
+                  value={form.customer_email}
+                  onChange={(e) => updateForm("customer_email", e.target.value)}
+                  placeholder="Email (optional)"
+                />
+              </label>
+
+              <label>
+                Select Service *
+                <select
+                  required
+                  value={form.service_id}
+                  onChange={(e) => updateForm("service_id", e.target.value)}
+                >
+                  <option value="">Choose a service</option>
+                  {services
+                    .filter((service) => service.is_active !== false)
+                    .map((service) => (
+                      <option value={service.id} key={service.id}>
+                        {getServiceName(service)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <label>
+                Appointment Date *
+                <input
+                  type="date"
+                  required
+                  min={tomorrow}
+                  value={form.appointment_date}
+                  onChange={(e) =>
+                    updateForm("appointment_date", e.target.value)
+                  }
+                />
+              </label>
+
+              <label>
+                Preferred Time *
+                <input
+                  type="time"
+                  required
+                  value={form.appointment_time}
+                  onChange={(e) =>
+                    updateForm("appointment_time", e.target.value)
+                  }
+                />
+              </label>
+
+              <label className="full-field">
+                Notes / Reason for Consultation
+                <textarea
+                  rows={3}
+                  value={form.notes}
+                  onChange={(e) => updateForm("notes", e.target.value)}
+                  placeholder="Tell us briefly what you would like guidance on (optional)"
+                />
+              </label>
+            </div>
+
+            {bookingError && (
+              <div className="notice error-notice">{bookingError}</div>
+            )}
+
+            {bookingMessage && (
+              <div className="notice success-notice">{bookingMessage}</div>
+            )}
+
+            <button
+              className="submit-button"
+              type="submit"
+              disabled={bookingLoading || loading || !tomorrow}
+            >
+              {bookingLoading ? "Submitting..." : "Submit Appointment Request →"}
+            </button>
+
+            <p className="form-footnote">
+              * Required fields. Your booking is subject to server confirmation.
+            </p>
+          </form>
+        </div>
+      </section>
+
+      <footer className="site-footer">
+        <a className="brand footer-brand" href="#home">
+          <span className="brand-symbol">ॐ</span>
+          <span>
+            <strong>SASTRI GURUJI</strong>
+            <small>VEDIC ASTROLOGY & GUIDANCE</small>
+          </span>
+        </a>
+        <p>Traditional wisdom for a more thoughtful tomorrow.</p>
+        <span className="copyright">
+          © {currentYear || "Sastri Guruji"} Sastri Guruji
+        </span>
+      </footer>
+    </main>
   );
 }
