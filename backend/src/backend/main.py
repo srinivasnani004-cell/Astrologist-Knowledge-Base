@@ -1,4 +1,3 @@
-
 from datetime import date, datetime, time
 import re
 
@@ -8,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.supabase_client import supabase
 from backend.chat import router as chat_router
+from backend.document_processing.document_router import router as document_router
 
 
 app = FastAPI(
@@ -29,6 +29,9 @@ app.add_middleware(
 
 # Register AI Chat API
 app.include_router(chat_router)
+
+# Register PDF Document Upload API
+app.include_router(document_router)
 
 
 class AppointmentBooking(BaseModel):
