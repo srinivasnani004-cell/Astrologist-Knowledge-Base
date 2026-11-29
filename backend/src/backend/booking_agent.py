@@ -80,6 +80,8 @@ def extract_booking_details(message: str, session: dict, gurujis: list, services
             "appointment_time",
             "customer_name",
             "customer_phone",
+            "customer_email",
+            "notes",
         ]
         if session.get(key) is not None
     }
@@ -143,7 +145,11 @@ Rules:
 - Convert date of birth into YYYY-MM-DD.
 - If a detail is not present in the latest message, use null.
 - Do not copy existing session values into fields unless the customer repeats or changes them.
-- DOB and birthplace are optional.
+- DOB, birthplace, customer_email, and notes are optional.
+- When the assistant is asking for email, interpret the latest message as customer_email.
+- When the assistant is asking for additional notes, interpret the latest message as notes.
+- Email should be captured exactly as provided; do not invent an email address.
+- Notes may be a short description of the customer's requirements. If the customer says Skip/no/none, leave the field null.
 - The customer phone number must be a 10-digit Indian mobile number if provided.
 - A short name such as "Ravi" may be the customer's name when the assistant asked for their name.
 - A 10-digit number may be the customer's mobile number when the assistant asked for it.
@@ -261,7 +267,7 @@ def get_available_slots(
             raise HTTPException(
                 status_code=400,
                 detail="Invalid service duration.",
-            )
+            ) 
 
     guruji_result = (
         supabase.table("guruji_profile")
@@ -574,6 +580,18 @@ def booking_agent_chat(request: BookingAgentRequest):
         elif session.get("booking_step") == "birthplace" and is_skip_message(message):
             session["birthplace"] = None
             session["birthplace_skipped"] = True
+            session["booking_step"] = "customer_email"
+            optional_skip_handled = True
+
+        elif session.get("booking_step") == "customer_email" and is_skip_message(message):
+            session["customer_email"] = None
+            session["email_skipped"] = True
+            session["booking_step"] = "notes"
+            optional_skip_handled = True
+
+        elif session.get("booking_step") == "notes" and is_skip_message(message):
+            session["notes"] = None
+            session["notes_skipped"] = True
             session["booking_step"] = "ready_for_summary"
             optional_skip_handled = True
 
@@ -610,7 +628,6 @@ def booking_agent_chat(request: BookingAgentRequest):
                 ),
                 "session": session,
             }
-
         # Resolve the Guruji.
         guruji_name = fields.get("guruji_name")
 
@@ -883,6 +900,52 @@ def booking_agent_chat(request: BookingAgentRequest):
                 "session": session,
             }
 
+        # Ask for email. This field is optional.
+        if (
+            not session.get("customer_email")
+            and not session.get("email_skipped")
+        ):
+            session["booking_step"] = "customer_email"
+
+            return {
+                "reply": (
+                    "Would you like to share your email address? "
+                    "This is optional. Type Skip if you do not want to provide it."
+                ),
+                "session": session,
+            }
+
+        # Validate email if provided.
+        email_value = str(session.get("customer_email") or "").strip()
+        if email_value and not re.fullmatch(
+            r"[^\s@]+@[^\s@]+\.[^\s@]+", email_value
+        ):
+            session.pop("customer_email", None)
+            session["email_skipped"] = False
+            session["booking_step"] = "customer_email"
+
+            return {
+                "reply": (
+                    "That email address does not look valid. "
+                    "Please enter a valid email address or type Skip."
+                ),
+                "session": session,
+            }
+
+        # Ask for additional notes. This field is optional.
+        if (
+            session.get("notes") is None
+            and not session.get("notes_skipped")
+        ):
+            session["booking_step"] = "notes"
+
+            return {
+                "reply": (
+                    "Do you have any additional requirements or notes for the Guruji? "
+                    "This is optional. Type Skip if you have nothing to add."
+                ),
+                "session": session,
+            }
         # Validate DOB if provided.
         if session.get("customer_dob"):
             try:
@@ -947,7 +1010,9 @@ def booking_agent_chat(request: BookingAgentRequest):
                 f"Date: {selected_date.strftime('%d %B %Y')}\n"
                 f"Time: {selected_time}\n"
                 f"DOB: {pending_booking['customer_dob'] or 'Not provided'}\n"
-                f"Birthplace: {pending_booking['birthplace'] or 'Not provided'}\n\n"
+                f"Birthplace: {pending_booking['birthplace'] or 'Not provided'}\n"
+                f"Email: {pending_booking['customer_email'] or 'Not provided'}\n"
+                f"Additional notes: {pending_booking['notes'] or 'None'}\n\n"
                 "Would you like me to confirm this appointment? "
                 "Reply YES to book or NO to cancel."
             ),
