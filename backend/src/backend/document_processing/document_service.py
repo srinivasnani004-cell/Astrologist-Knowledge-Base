@@ -1,3 +1,4 @@
+
 from math import isfinite
 
 from backend.supabase_client import supabase
@@ -5,6 +6,9 @@ from backend.supabase_client import supabase
 
 EMBEDDING_DIMENSION = 384
 BATCH_SIZE = 100
+
+SUPPORTED_DOMAINS = {"astrology", "restaurant"}
+SUPPORTED_FILE_TYPES = {"PDF", "JSON"}
 
 
 def _format_embedding(embedding: list[float]) -> str:
@@ -31,18 +35,44 @@ def save_processed_document(
     file_path: str,
     chunks: list[str],
     embeddings: list[list[float]],
+    domain: str = "astrology",
+    file_type: str = "PDF",
 ) -> int:
     """
-    Save PDF metadata and its text chunks with embeddings
-    into the Supabase database.
+    Save document metadata, text chunks, and embeddings
+    into Supabase.
+
+    Supported domains:
+    - astrology
+    - restaurant
+
+    Supported file types:
+    - PDF
+    - JSON
+
+    Defaults preserve existing Astrology PDF upload behavior.
 
     Returns the newly created document ID.
     """
 
     document_name = document_name.strip()
+    domain = domain.strip().lower()
+    file_type = file_type.strip().upper()
 
     if not document_name:
         raise ValueError("Document name cannot be empty.")
+
+    if domain not in SUPPORTED_DOMAINS:
+        raise ValueError(
+            f"Unsupported domain: {domain}. "
+            f"Supported domains: {SUPPORTED_DOMAINS}"
+        )
+
+    if file_type not in SUPPORTED_FILE_TYPES:
+        raise ValueError(
+            f"Unsupported file type: {file_type}. "
+            f"Supported file types: {SUPPORTED_FILE_TYPES}"
+        )
 
     if not chunks:
         raise ValueError("No text chunks available to save.")
@@ -58,13 +88,14 @@ def save_processed_document(
     document_id = None
 
     try:
-        # Step 1: Insert PDF details into knowledge_documents
+        # Step 1: Insert document metadata with its domain.
         document_result = (
             supabase.table("knowledge_documents")
             .insert({
                 "document_name": document_name,
                 "file_path": file_path,
-                "file_type": "PDF",
+                "file_type": file_type,
+                "domain": domain,
                 "processing_status": "processing",
             })
             .execute()
@@ -75,7 +106,7 @@ def save_processed_document(
 
         document_id = document_result.data[0]["id"]
 
-        # Step 2: Prepare chunks and their embeddings
+        # Step 2: Prepare chunks and embeddings.
         chunk_records = []
 
         for index, (chunk, embedding) in enumerate(
@@ -89,7 +120,7 @@ def save_processed_document(
                 "embedding": _format_embedding(embedding),
             })
 
-        # Step 3: Insert chunks in batches
+        # Step 3: Insert chunks in batches.
         for start in range(0, len(chunk_records), BATCH_SIZE):
             batch = chunk_records[start:start + BATCH_SIZE]
 
@@ -97,7 +128,7 @@ def save_processed_document(
                 batch
             ).execute()
 
-        # Step 4: Mark document as completed
+        # Step 4: Mark document as completed.
         supabase.table("knowledge_documents").update({
             "processing_status": "completed"
         }).eq("id", document_id).execute()
@@ -105,7 +136,7 @@ def save_processed_document(
         return document_id
 
     except Exception:
-        # Clean up partially inserted chunks for this new document.
+        # Clean up partially inserted chunks for this document.
         if document_id is not None:
             try:
                 supabase.table("document_chunks").delete().eq(

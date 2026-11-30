@@ -15,7 +15,12 @@ from pydantic import (
 from backend.supabase_client import supabase
 from backend.chat import router as chat_router
 from backend.booking_agent import router as booking_agent_router
-from backend.document_processing.document_router import router as document_router
+from backend.document_processing.document_router import (
+    router as document_router,
+)
+from backend.document_processing.knowledge_search_router import (
+    router as knowledge_search_router,
+)
 
 
 app = FastAPI(
@@ -23,6 +28,7 @@ app = FastAPI(
     description="Backend API for the Astrologist Knowledge Base project",
     version="1.0.0",
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -35,10 +41,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 # Register API routers
 app.include_router(chat_router)
 app.include_router(document_router)
 app.include_router(booking_agent_router)
+app.include_router(knowledge_search_router)
 
 
 class AppointmentBooking(BaseModel):
