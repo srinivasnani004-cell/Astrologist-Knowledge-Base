@@ -1,0 +1,38 @@
+
+{
+  "restaurant": {
+    "name": "Spice Garden",
+    "tagline": "Authentic Indian Cuisine",
+    "location": {
+      "city": "Vijayawada",
+      "state": "Andhra Pradesh"
+    },
+    "opening_hours": {
+      "days": "Daily",
+      "opens": "11:00",
+      "closes": "22:30"
+    },
+    "payment_methods": [
+      "Cash",
+      "UPI",
+      "Debit Card",
+      "Credit Card"
+    ]
+  },
+  "currency": "INR",
+  "items": [
+    {
+      "name": "Chicken Biryani",
+      "category": "Biryanis",
+      "price": 250,
+      "description": "Aromatic chicken biryani"
+    },
+    {
+      "name": "Veg Biryani",
+      "category": "Biryanis",
+      "price": 180,
+      "description": "Vegetable biryani with Indian spices"
+    }
+  ],
+  "note": "Sample menu information for testing. Prices are illustrative and not verified live restaurant prices."
+}
